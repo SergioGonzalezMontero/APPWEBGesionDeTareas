@@ -4,18 +4,22 @@ import win32event
 import servicemanager
 import logging
 import subprocess
-import pyodbc
+import os
+import sys
 
 # Configuración del logging
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+MAIN_PY = os.path.join(BASE_DIR, 'main.py')
+
 logging.basicConfig(
-    filename='AplicacionGestionDeTareas\\server\\servicio.log',
+    filename=os.path.join(BASE_DIR, 'servicio.log'),
     level=logging.DEBUG,
     format='%(asctime)s %(levelname)s %(message)s',
     datefmt='%Y-%m-%d %H:%M:%S'
 )
 
 class MyService(win32serviceutil.ServiceFramework):
-    _svc_name_ = "ServicioProgramaIgnisTareasFantasma"
+    _svc_name_ = "ServicioGestionDeTareas"
     _svc_display_name_ = "Servicio Gestion TAREAS"
     _svc_description_ = "Servicio para ejecutar el main de gestion de tareas para guardar los registros."
 
@@ -41,7 +45,8 @@ class MyService(win32serviceutil.ServiceFramework):
             # Ejecutar el script Python usando subprocess
             logging.info('Ejecutando el programa principal')
             result = subprocess.run(
-                ["python", "C:\\1.AplicacionIGNISTicketsMails\\server\\main.py"],
+                [sys.executable, MAIN_PY],
+                cwd=BASE_DIR,
                 capture_output=True,
                 text=True
             )
@@ -54,5 +59,3 @@ class MyService(win32serviceutil.ServiceFramework):
 
 if __name__ == '__main__':
     win32serviceutil.HandleCommandLine(MyService)
-
-
