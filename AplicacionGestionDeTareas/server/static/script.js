@@ -10,7 +10,7 @@ $(document).ready(function() {
     // Opciones para Consulta
     const consultaOptions = [
         'Acceso a OV', 'Autoconsumo', 'Avería', 'Cargos/transferencia', 'Contrato',
-        'Deuda', 'Duplicado de contrato', 'Duplicado de facturas', 'Factura', 'Ignis(wallet)',
+        'Deuda', 'Duplicado de contrato', 'Duplicado de facturas', 'Factura', 'Monedero (wallet)',
         'Información(SVA)', 'Llamada de comercial/canal', 'Otros', 'Pago(tarjeta)', 'Renovación',
         'Solicitud contacto del comercial', 'Solicitud de oferta', 'Suministro(cortado)'
     ];
@@ -81,15 +81,13 @@ function startTimer() {
 
 
 function endTimer() {
-    console.log('entro en end timer');
-    console.log(agentName);
     if(comprobarCampos()){
 
         clearInterval(timer);
         endTime = Date.now();
         pausedTime += endTime - startTime;
 
-        saveDataToExcel();
+        guardarRegistro();
 
         resetForm();
 
@@ -186,7 +184,7 @@ function pad(number) {
     return number < 10 ? '0' + number : number;
 }
 
-function saveDataToExcel() {
+function guardarRegistro() {
 
     let Agente = document.getElementById('agentName').value;
     let Fecha = getCurrentDate();
@@ -201,7 +199,6 @@ function saveDataToExcel() {
     let comercializadora = "";
         for (const radio of Comercializadora) {
         if (radio.checked) {
-            seleccionado = true;
             comercializadora = radio.value;
             break; // Sale del bucle si encuentra una opción seleccionada
         }
@@ -243,13 +240,22 @@ function saveDataToExcel() {
         }
     })
     .then(function(data) {
-        console.log('Datos guardados correctamente:', data);
+        console.log('Respuesta del servidor:', data);
+        if (data.warnings && data.warnings.length > 0) {
+            Swal.fire({
+                title: 'Guardado parcial',
+                html: 'Se guardó, pero hubo avisos:<br><br>' + data.warnings.join('<br>'),
+                icon: 'warning',
+                confirmButtonText: 'OK'
+            });
+            return;
+        }
         Swal.fire({
-        title: 'Éxito',
-        text: 'Datos guardados correctamente.',
-        icon: 'success',
-        confirmButtonText: 'OK'
-    });
+            title: 'Éxito',
+            text: 'Datos guardados correctamente.',
+            icon: 'success',
+            confirmButtonText: 'OK'
+        });
     })
     .catch(function(error) {
         console.error('Error:', error);

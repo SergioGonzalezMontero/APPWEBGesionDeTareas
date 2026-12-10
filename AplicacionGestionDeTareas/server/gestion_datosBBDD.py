@@ -1,61 +1,66 @@
-import pyodbc
 import logging
 
-# Configuración del logging
-logging.basicConfig(
-    filename='C:\\AplicacionGestionDeTareas\\server\\servicio.log',
-    level=logging.DEBUG,
-    format='%(asctime)s %(levelname)s %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
+import config
+
+try:
+    import pyodbc
+except ImportError:  # permite arrancar la app sin driver si no se usa la BBDD
+    pyodbc = None
+
+logger = logging.getLogger(__name__)
+
+# Orden de columnas de la tabla -> clave del JSON que envía el navegador.
+# Se construye por nombre para que el valor nunca acabe en la columna equivocada.
+COLUMNAS = [
+    ("Agente", "Agente"),
+    ("Fecha", "Fecha"),
+    ("Inicio", "Inicio"),
+    ("Fin", "Fin"),
+    ("TiempoTotal", "TiempoTotal"),
+    ("TiempoTicket", "TiempoTicket"),
+    ("Comercializadora", "comercializadora"),
+    ("NumeroContrato", "NumeroContrato"),
+    ("Tipo", "Tipo"),
+    ("Asunto", "TicketAsunto"),
+    ("Observaciones", "Observaciones"),
+]
+
+
+def _odbc(valor):
+    """Escapa un valor para la cadena de conexión ODBC: {valor} con } duplicado."""
+    return "{" + str(valor).replace("}", "}}") + "}"
+
+
+def _cadena_conexion():
+    partes = [
+        "DRIVER=" + _odbc(config.DB_DRIVER),
+        "SERVER=" + _odbc(config.DB_SERVER),
+        "DATABASE=" + _odbc(config.DB_NAME),
+    ]
+    if config.DB_USER:
+        partes.append("UID=" + _odbc(config.DB_USER))
+        partes.append("PWD=" + _odbc(config.DB_PASSWORD))
+    else:
+        partes.append("Trusted_Connection=yes")
+    return ";".join(partes) + ";"
+
+
+def construir_insert(data):
+    """Devuelve (sql, parametros) con las columnas y los valores en el mismo orden."""
+    nombres = [col for col, _ in COLUMNAS]
+    valores = [data.get(clave) for _, clave in COLUMNAS]
+    marcas = ", ".join("?" for _ in nombres)
+    sql = f"INSERT INTO {config.DB_TABLE} ({', '.join(nombres)}) VALUES ({marcas})"
+    return sql, valores
+
 
 def guardarBBDD(data):
-    # Configuración de conexión a SQL Server
-    conn_str = (
-        r'DRIVER={SQL Server};'
-        r'SERVER=192.168.1.201;'
-        r'DATABASE=CREADORSERGIOGONZALEZ;'
-        r'UID=sa;'
-        r'PWD=CONTRASENIA;'
-    )
-
-    try:
-        # Establecer la conexión a la base de datos
-        with pyodbc.connect(conn_str) as conn:
-            with conn.cursor() as cursor:
-                # Obtener los valores de cada campo del JSON recibido
-                Agente = data.get('Agente')
-                Fecha = data.get('Fecha')
-                Inicio = data.get('Inicio')
-                Fin = data.get('Fin')
-                TiempoTotal = data.get('TiempoTotal', None)  # Ajustar según los campos que recibas
-                TiempoTicket = data.get('TiempoTicket', None)
-                Tipo = data.get('Tipo')
-                NumeroContrato = data.get('NumeroContrato')
-                Asunto = data.get('TicketAsunto')
-                Comercializadora = data.get('comercializadora')
-                Observaciones = data.get('Observaciones')
-
-                # Registrar los datos que se intentarán guardar
-                logging.info(f'Intentando guardar datos en la BBDD: {data}')
-
-                # Ejecutar la consulta INSERT en la tabla Tareas_Fantasma
-                cursor.execute('''
-                    INSERT INTO Tareas_Fantasma (Agente, Fecha, Inicio, Fin, TiempoTotal, TiempoTicket, Comercializadora, NumeroContrato, Tipo, Asunto, Observaciones)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ''', Agente, Fecha, Inicio, Fin, TiempoTotal, TiempoTicket, Comercializadora, NumeroContrato, Tipo, Asunto, Observaciones)
-
-                # Confirmar la transacción
-                conn.commit()
-
-        # Registrar éxito en la inserción
-        logging.info('Datos guardados correctamente en SQL Server')
-        # Devolver un mensaje de éxito
-        return {'message': 'Datos guardados correctamente en SQL Server'}
-
-    except Exception as e:
-        # Manejar cualquier excepción que pueda ocurrir
-        error_message = f'Error al guardar los datos en SQL Server: {str(e)}'
-        logging.error(error_message)
-        # Devolver el mensaje de error
-        return {'error': error_message}
+    """Inserta el registro en SQL Server. Lanza excepción si falla."""
+    if pyodbc is None:
+        raise RuntimeError("pyodbc no está instalado")
+    sql, valores = construir_insert(data)
+    with pyodbc.connect(_cadena_conexion(), timeout=config.DB_TIMEOUT) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(sql, *valores)
+        conn.commit()
+    logger.info("Registro guardado en SQL Server")
