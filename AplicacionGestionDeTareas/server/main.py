@@ -1,47 +1,61 @@
+import logging
 import os
-from flask import Flask, render_template, request, jsonify
-from gestion_datos import guardar  # Importa la función `guardar` del módulo gestion_datos
+
+from flask import Flask, jsonify, render_template, request
+
+import config
+from gestion_datos import guardar_excel_local, guardar_excel_red
 from gestion_datosBBDD import guardarBBDD
 
-# Define la ruta base del directorio del proyecto
-base_dir = os.path.abspath(os.path.dirname(__file__))
-print(f"Directorio actual de trabajo: {os.getcwd()}")  # Imprime el directorio actual de trabajo
-print(f"Directorio base del proyecto: {base_dir}")  # Imprime el directorio base del proyecto
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+    handlers=[logging.FileHandler(config.LOG_FILE, encoding="utf-8"), logging.StreamHandler()],
+)
+logger = logging.getLogger(__name__)
 
-# Configura Flask para utilizar las carpetas relativas a base_dir
-app = Flask(__name__,
-            template_folder=os.path.join(base_dir, 'templates'),
-            static_folder=os.path.join(base_dir, 'static'))
+app = Flask(
+    __name__,
+    template_folder=os.path.join(config.BASE_DIR, "templates"),
+    static_folder=os.path.join(config.BASE_DIR, "static"),
+)
+
+CAMPOS_OBLIGATORIOS = ["Agente", "NumeroContrato", "comercializadora", "TicketAsunto", "Tipo", "TiempoTicket"]
 
 
-@app.route('/')
+@app.route("/")
 def index():
-    return render_template('index.html')
+    return render_template("index.html")
 
 
-if __name__ == '__main__':
-   # app.run(debug=True)
-    app.run(host='0.0.0.0', port=5000, debug=True)
-
-
-#if __name__ == '__main__':
-@app.route('/guardar', methods=['POST'])
+@app.route("/guardar", methods=["POST"])
 def guardar_route():
-    try:
-        # Utiliza request.get_json() para obtener los datos enviados desde el cliente
-        data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "El cuerpo debe ser un JSON válido"}), 400
 
-        # Llama a la función `guardar` importada, pasando los datos recibidos
-        response_guardar = guardar(data)
+    faltan = [c for c in CAMPOS_OBLIGATORIOS if not str(data.get(c, "")).strip()]
+    if faltan:
+        return jsonify({"error": "Faltan campos obligatorios: " + ", ".join(faltan)}), 400
 
-        # Llama a la función `guardarBBDD` importada, pasando los datos recibidos
-        response_guardarBBDD = guardarBBDD(data)
+    destinos = [("Excel local", guardar_excel_local), ("Excel en red", guardar_excel_red)]
+    if config.DB_ENABLED:
+        destinos.append(("SQL Server", guardarBBDD))
 
-        # Devuelve la respuesta al cliente
-        return jsonify({'message': 'Datos guardados correctamente'})
+    guardados, avisos = [], []
+    for nombre, funcion in destinos:
+        try:
+            funcion(data)
+            guardados.append(nombre)
+        except Exception as e:
+            logger.exception("Error guardando en %s", nombre)
+            avisos.append(f"No se pudo guardar en {nombre}: {e}")
 
-    except Exception as e:
-        # Manejar cualquier excepción que pueda ocurrir
-        error_message = f'Error al procesar los datos: {str(e)}'
-        return jsonify({'error': error_message}), 500
-#    app.run(host='192.168.1.201', port=5000, debug=True)
+    if not guardados:
+        return jsonify({"error": "No se pudo guardar en ningún destino", "warnings": avisos}), 500
+    return jsonify({"message": "Datos guardados correctamente", "saved": guardados, "warnings": avisos})
+
+
+if __name__ == "__main__":
+    app.run(host=config.APP_HOST, port=config.APP_PORT, debug=config.FLASK_DEBUG)
